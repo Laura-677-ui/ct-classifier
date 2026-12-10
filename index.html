@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CT 描述病情分类器 · 交互演示</title>
+<style>
+  :root{
+    --ink:#16323f; --sub:#5b7885; --line:#dce9ee; --bg:#eef5f7;
+    --benign:#0e7490; --risk:#c2622a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;line-height:1.7}
+  .box{max-width:720px;margin:40px auto;padding:0 18px}
+  .hd{text-align:center;margin-bottom:24px}
+  .hd h1{font-size:24px;margin:0 0 6px}
+  .hd p{color:var(--sub);font-size:13.5px;margin:3px 0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;
+        padding:26px 28px;box-shadow:0 10px 30px rgba(16,72,92,.08)}
+  label{font-size:14px;font-weight:bold;color:var(--sub)}
+  textarea{width:100%;min-height:100px;margin:10px 0 14px;padding:14px;
+           border:1px solid #c8dce3;border-radius:10px;font-size:15px;font-family:inherit;
+           resize:vertical;background:#fbfdfe;color:var(--ink)}
+  textarea:focus{outline:2px solid #a7d6e0;border-color:var(--benign)}
+  .btns{display:flex;gap:9px;flex-wrap:wrap}
+  button{border:none;border-radius:8px;padding:10px 20px;font-size:14px;cursor:pointer;
+         font-family:inherit;background:var(--benign);color:#fff}
+  button:hover{background:#0a5c73}
+  .ghost{background:#eaf5f7;color:var(--benign);border:1px solid #bcdde4}
+  .ghost:hover{background:#dcefee}
+  .out{display:none;margin-top:22px}
+  .out.on{display:block;animation:fade .35s}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+  .verdict{text-align:center;font-size:19px;font-weight:bold;padding:14px;border-radius:10px}
+  .vb{background:#e6f4f6;color:var(--benign)}
+  .vr{background:#fbeee5;color:var(--risk)}
+  .row{margin-top:16px}
+  .lbl{display:flex;justify-content:space-between;font-size:13.5px;color:var(--sub);margin-bottom:5px}
+  .bar{height:15px;background:#e9eff2;border-radius:999px;overflow:hidden}
+  .bar div{height:100%;width:0;border-radius:999px;transition:width .8s ease}
+  .b1{background:var(--benign)}.b2{background:var(--risk)}
+  .kw{margin-top:18px;font-size:13.5px;color:var(--sub);background:#f8fbfc;
+      border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+  .kw b{color:var(--ink)}
+  .warn{margin-top:18px;font-size:12.5px;color:#8a6a35;background:#fff8ea;
+        border:1px solid #f0dfb9;border-radius:10px;padding:11px 14px}
+  .ft{text-align:center;color:var(--sub);font-size:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="hd">
+    <h1>CT 描述病情分类器</h1>
+    <p>输入病情的 CT 影像描述，判断属于「炎性可能」或「恶性风险」</p>
+    <p>朴素贝叶斯文本分类原型 · 教学演示，不构成医疗诊断</p>
+  </div>
+  <div class="card">
+    <label for="inp">病情 / CT 影像描述</label>
+    <textarea id="inp" placeholder="例如：右肺上叶见磨玻璃结节，边界欠清，可见毛刺">右肺上叶见约8mm磨玻璃结节，边界欠清</textarea>
+    <div class="btns">
+      <button onclick="run()">判断病情</button>
+      <button class="ghost" onclick="document.getElementById('inp').value='';document.getElementById('out').classList.remove('on')">清空</button>
+      <button class="ghost" onclick="use(0)">样例：炎性</button>
+      <button class="ghost" onclick="use(1)">样例：恶性</button>
+    </div>
+    <div class="out" id="out">
+      <div class="verdict" id="verdict"></div>
+      <div class="row">
+        <div class="lbl"><span>炎性可能</span><span id="t1"></span></div>
+        <div class="bar"><div id="p1" class="b1"></div></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><span>恶性风险</span><span id="t2"></span></div>
+        <div class="bar"><div id="p2" class="b2"></div></div>
+      </div>
+      <div class="kw"><b>识别到的关键征象：</b><span id="kw"></span></div>
+      <div class="warn">本结果由教学原型给出，仅供辅助参考，不能替代影像科医师诊断。任何结论均应写为“建议随访复查 / 转诊”，禁止确定性措辞。</div>
+    </div>
+  </div>
+  <div class="ft">配套期末大作业代码附件 · 与 Python 分类器逻辑完全一致</div>
+</div>
+
+<script>
+/* 与 Python 附件完全一致的朴素贝叶斯分类器 */
+const TRAIN = [
+["右肺上叶见斑片状渗出影，边缘模糊，考虑炎性","炎性可能"],
+["双肺散在纤维条索，边界清楚，陈旧性改变","炎性可能"],
+["左肺下叶少量胸腔积液，抗炎治疗后吸收","炎性可能"],
+["肺内小结节，边界清楚，未见毛刺，考虑良性","炎性可能"],
+["磨玻璃影，密度淡薄，抗感染治疗后复查","炎性可能"],
+["右肺中叶钙化灶，边缘锐利，陈旧结核","炎性可能"],
+["双肺纹理增多，未见明显实性结节","炎性可能"],
+["条片状高密度影，考虑炎症后纤维化","炎性可能"],
+["结节边缘光滑，无分叶，无胸膜牵拉","炎性可能"],
+["少量斑片影，随访观察，无明显变化","炎性可能"],
+["炎性肉芽肿可能，边界清晰，密度均匀","炎性可能"],
+["双侧弥漫淡薄影，心衰改变，肺水肿","炎性可能"],
+["陈旧病灶，钙化，无活性","炎性可能"],
+["支气管扩张伴感染，管壁增厚","炎性可能"],
+["小结节，随访两年无变化，良性","炎性可能"],
+["右肺上叶磨玻璃结节，边界欠清，可见毛刺","恶性风险"],
+["肺结节伴分叶征，胸膜牵拉，血管集束","恶性风险"],
+["磨玻璃密度结节，密度不均，实性成分增多","恶性风险"],
+["结节边缘短毛刺，胸膜凹陷征阳性","恶性风险"],
+["肺内占位，分叶状，边界不清，考虑恶性","恶性风险"],
+["磨玻璃结节，可见支气管截断，血管穿行","恶性风险"],
+["结节较大，密度不均匀，内有空泡征","恶性风险"],
+["上叶尖段结节，胸膜牵拉明显","恶性风险"],
+["实性结节，边缘毛糙，可见棘状突起","恶性风险"],
+["肺结节伴血管集束征，恶性可能大","恶性风险"],
+["磨玻璃结节，随访增大，实性成分增加","恶性风险"],
+["分叶状软组织密度影，边界清楚但有毛刺","恶性风险"],
+["结节伴胸膜凹陷，血管穿行，恶性征象","恶性风险"],
+["右上肺占位性病变，边缘不规则，毛刺","恶性风险"],
+["磨玻璃结节，密度较高，可见血管集束","恶性风险"]
+];
+const KEYWORDS = ["毛刺","分叶","胸膜牵拉","胸膜凹陷","血管集束","血管穿行","实性成分",
+"密度不均","边界欠清","空泡","支气管截断","边界清楚","边缘模糊","渗出","钙化",
+"纤维","陈旧","吸收","随访","无变化","边缘光滑"];
+const CLASSES = ["炎性可能","恶性风险"];
+function tokenize(text){
+  const t=[];
+  for(const kw of KEYWORDS) if(text.includes(kw)) t.push("KW:"+kw);
+  const clean=text.replace(/[，。、；：,.\s\d]+/g,"");
+  for(let i=0;i<clean.length-1;i++) t.push(clean.slice(i,i+2));
+  return t;
+}
+const classDoc={},feat={},vocab=new Set();
+for(const [text,label] of TRAIN){
+  classDoc[label]=(classDoc[label]||0)+1;
+  if(!feat[label]) feat[label]={};
+  for(const tok of tokenize(text)){ feat[label][tok]=(feat[label][tok]||0)+1; vocab.add(tok); }
+}
+const totalDocs=TRAIN.length, V=vocab.size;
+function predict(text){
+  const toks=tokenize(text), logs={};
+  for(const label of CLASSES){
+    let lp=Math.log(classDoc[label]/totalDocs);
+    const tot=Object.values(feat[label]).reduce((a,b)=>a+b,0);
+    for(const tok of toks) lp+=Math.log(((feat[label][tok]||0)+1)/(tot+V));
+    logs[label]=lp;
+  }
+  const mx=Math.max(...Object.values(logs));
+  const ex={}; for(const k of CLASSES) ex[k]=Math.exp(logs[k]-mx);
+  const s=ex[CLASSES[0]]+ex[CLASSES[1]];
+  return {炎性可能:ex["炎性可能"]/s, 恶性风险:ex["恶性风险"]/s,
+          kw:toks.filter(x=>x.startsWith("KW:")).map(x=>x.slice(3))};
+}
+function use(i){
+  const s=["右肺下叶斑片状渗出影，边缘模糊，考虑炎性","肺结节伴分叶征，胸膜牵拉，血管集束"][i];
+  document.getElementById("inp").value=s; run();
+}
+function run(){
+  const text=document.getElementById("inp").value.trim();
+  if(!text){ alert("请先输入病情的 CT 描述"); return; }
+  const r=predict(text);
+  const pred=r["炎性可能"]>=r["恶性风险"]?"炎性可能":"恶性风险";
+  const p1=r["炎性可能"]*100, p2=r["恶性风险"]*100;
+  const v=document.getElementById("verdict");
+  v.textContent="判断结果："+pred+"（"+Math.max(p1,p2).toFixed(1)+"%）";
+  v.className="verdict "+(pred==="炎性可能"?"vb":"vr");
+  document.getElementById("p1").style.width=p1+"%";
+  document.getElementById("p2").style.width=p2+"%";
+  document.getElementById("t1").textContent=p1.toFixed(1)+"%";
+  document.getElementById("t2").textContent=p2.toFixed(1)+"%";
+  document.getElementById("kw").textContent=r.kw.length?r.kw.join("、"):"未识别到典型征象关键词";
+  document.getElementById("out").classList.add("on");
+}
+</script>
+</body>
+</html>
